@@ -33,6 +33,9 @@ const DIMENSIONS = {
   '21:9': [1344, 576],
 }
 
+const QUOTA_MESSAGE =
+  'The free Cloudflare Workers AI allowance is used up (10,000 Neurons per day on the Workers Free plan). It resets at 00:00 UTC. No paid provider was used and nothing was charged.'
+
 const providerError = (message, status, quota = false) =>
   Object.assign(new Error(message), { status, quota, provider: 'cloudflare' })
 
@@ -54,10 +57,29 @@ function isQuotaError(status, message) {
   return /neuron|allocation|quota|daily limit|out of capacity|exceeded/i.test(String(message || ''))
 }
 
-async function runWithBinding(env, modelId, form) {
+/**
+ * The Workers AI binding as exposed on the Pages Functions env.
+ *
+ * Detected by the presence of env.AI, not by inspecting `.run`: the binding is a
+ * runtime object and property-based checks are not a reliable way to tell
+ * whether a binding is attached. No account id or API token is needed on this
+ * path, and nothing here reads one.
+ */
+function aiBinding(env) {
+  const ai = env && env.AI
+  return ai && (typeof ai === 'object' || typeof ai === 'function') ? ai : null
+}
+
+/** Non-secret binding diagnostics for GET /api/gemini-poster. */
+export function bindingStatus(env) {
+  const ai = aiBinding(env)
+  return { present: Boolean(ai), runnable: Boolean(ai && typeof ai.run === 'function') }
+}
+
+async function runWithBinding(ai, modelId, form) {
   // The binding needs the serialized multipart stream plus its boundary header.
   const serialized = new Response(form)
-  return env.AI.run(modelId, {
+  return ai.run(modelId, {
     multipart: {
       body: serialized.body,
       contentType: serialized.headers.get('content-type'),
@@ -70,7 +92,7 @@ async function runWithRest(env, modelId, form) {
   const token = env.CLOUDFLARE_API_TOKEN
   if (!account || !token) {
     throw providerError(
-      'Cloudflare is not configured. Add a Workers AI binding named AI to the Pages project, or set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN as server-side secrets.',
+      'The Workers AI binding named AI is not attached to this deployment, so Workers AI cannot be reached. In the Pages project open Settings > Bindings, add a Workers AI binding named AI to BOTH the production and preview environments, then redeploy. The binding needs no CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_API_TOKEN; those two secrets are only an alternative to the binding.',
       503
     )
   }
@@ -100,11 +122,7 @@ async function runWithRest(env, modelId, form) {
 
   if (!res.ok || data.success === false) {
     if (isQuotaError(res.status, message)) {
-      throw providerError(
-        'The free Cloudflare Workers AI allowance is used up (10,000 Neurons per day on the Workers Free plan). It resets at 00:00 UTC. No paid provider was used and nothing was charged.',
-        429,
-        true
-      )
+      throw providerError(QUOTA_MESSAGE, 429, true)
     }
     throw providerError('Cloudflare error (' + res.status + '): ' + message, res.status === 400 ? 400 : 502)
   }
@@ -138,17 +156,21 @@ export async function generate({ prompt, image, aspectRatio = '4:5', model, env 
   }
 
   let data
-  if (env.AI && typeof env.AI.run === 'function') {
+  const ai = aiBinding(env)
+  if (ai) {
+    // Binding path: no account id, no API token, no REST request.
     try {
-      data = await runWithBinding(env, modelId, form)
+      data = await runWithBinding(ai, modelId, form)
     } catch (err) {
       const status = err && (err.status || err.statusCode)
       const message = (err && err.message) || 'Workers AI binding failed.'
       if (isQuotaError(status, message)) {
+        throw providerError(QUOTA_MESSAGE, 429, true)
+      }
+      if (/not a function/i.test(message)) {
         throw providerError(
-          'The free Cloudflare Workers AI allowance is used up (10,000 Neurons per day on the Workers Free plan). It resets at 00:00 UTC. No paid provider was used and nothing was charged.',
-          429,
-          true
+          'The Workers AI binding named AI is attached to this deployment but does not expose a callable run(). Remove and re-add the Workers AI binding in the Pages project (Settings > Bindings), then redeploy.',
+          503
         )
       }
       throw providerError('Workers AI error: ' + message, status === 400 ? 400 : 502)
