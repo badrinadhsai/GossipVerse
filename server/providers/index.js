@@ -44,14 +44,23 @@ export function publicConfig(env) {
   const resolved = resolveProvider(env)
   if (resolved.error) return { configured: false, error: resolved.error }
   const provider = resolved.provider
-  const credentialsPresent = Boolean(
-    (env.AI && typeof env.AI.run === 'function') ||
-      (env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_API_TOKEN) ||
-      (provider.id === 'gemini' && env.GEMINI_API_KEY)
-  )
+
+  const aiBinding = cloudflare.bindingStatus(env)
+  const restCredentials = Boolean(env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_API_TOKEN)
+  const geminiKey = Boolean(env.GEMINI_API_KEY)
+
+  // How this deployment will authenticate. The Workers AI binding (env.AI) is
+  // the default and needs no account id or token.
+  let authMode = 'none'
+  if (provider.id === 'cloudflare' && aiBinding.present && aiBinding.runnable) authMode = 'binding'
+  else if (provider.id === 'cloudflare' && restCredentials) authMode = 'rest'
+  else if (provider.id === 'gemini' && geminiKey) authMode = 'api-key'
+
   return {
     configured: true,
-    credentialsPresent,
+    credentialsPresent: authMode !== 'none',
+    authMode,
+    aiBinding: { name: 'AI', present: aiBinding.present, runnable: aiBinding.runnable },
     provider: provider.id,
     providerLabel: provider.label,
     model: resolved.model,
