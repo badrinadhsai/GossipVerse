@@ -1,0 +1,15 @@
+# Cloudflare Pages configuration for GOSSIPVERSE.
+#
+# The site is a single static index.html at the repository root and the API is a
+# Pages Function in functions/api/. There is no build step, so the build output
+# directory is the repository root ("."). Wrangler never uploads the root
+# functions/ directory as static assets.
+name = "gossipverse"
+pages_build_output_dir = "."
+compatibility_date = "2026-12-08"
+
+# Workers AI binding used by POST /api/gemini-poster
+# (@cf/black-forest-labs/flux-2-klein-4b). This binding needs no account id and
+# no API token, and it is the only binding the project requires.
+[ai]
+binding = "AI"
