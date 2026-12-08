@@ -52,6 +52,19 @@ function stripDataUri(value) {
   return text.startsWith('data:') && comma !== -1 ? text.slice(comma + 1) : text
 }
 
+/**
+ * The real type of the returned bytes, read from their magic prefix.
+ * FLUX.2 [klein] returns JPEG, so JPEG is the default; the bytes are never
+ * relabelled as PNG.
+ */
+function sniffMime(base64) {
+  const head = String(base64 || '').slice(0, 16)
+  if (head.startsWith('/9j/')) return 'image/jpeg'
+  if (head.startsWith('iVBORw0KGgo')) return 'image/png'
+  if (head.startsWith('UklGR')) return 'image/webp'
+  return 'image/jpeg'
+}
+
 function isQuotaError(status, message) {
   if (status === 429) return true
   return /neuron|allocation|quota|daily limit|out of capacity|exceeded/i.test(String(message || ''))
@@ -184,8 +197,10 @@ export async function generate({ prompt, image, aspectRatio = '4:5', model, env 
     throw providerError('Workers AI replied without image data. Try another photo or prompt.', 502)
   }
 
+  const body = stripDataUri(encoded)
+
   return {
-    image: { mimeType: 'image/png', data: stripDataUri(encoded) },
+    image: { mimeType: sniffMime(body), data: body },
     model: modelId,
     api: 'workers-ai',
     usage: null,
