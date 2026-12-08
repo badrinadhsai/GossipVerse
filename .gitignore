@@ -1,0 +1,40 @@
+# ============================================================
+# Secrets — never commit any of these
+# ============================================================
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+*.pem
+*.key
+*.p12
+*.p8
+
+# Local agent/editor config (contains a machine token on this
+# machine). Keep it out of the repository entirely.
+.claude/
+.freebuff/
+
+# ============================================================
+# Dependencies
+# ============================================================
+node_modules/
+
+# ============================================================
+# Generated build output of the earlier React prototype
+# (not deployed; the live site is the single gossipverse.html)
+# ============================================================
+gossipverse/dist/
+
+# ============================================================
+# Local tooling / OS noise
+# ============================================================
+# Machine-specific helper that patches the desktop app's bash.exe
+# (not part of GossipVerse).
+gossipverse/repair.ps1
+.wrangler/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
